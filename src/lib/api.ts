@@ -1,6 +1,6 @@
+import { normalizeIngredientSections, normalizeStepSections } from './sections'
 import { isSupabaseConfigured, requireSupabase } from './supabase'
 import type {
-  Ingredient,
   PlanEntry,
   Profile,
   Recipe,
@@ -88,8 +88,8 @@ function writeLocal(state: LocalState) {
 function normalizeRecipe(row: Recipe): Recipe {
   return {
     ...row,
-    ingredients: Array.isArray(row.ingredients) ? row.ingredients : [],
-    steps: Array.isArray(row.steps) ? row.steps : [],
+    ingredients: normalizeIngredientSections(row.ingredients),
+    steps: normalizeStepSections(row.steps),
     tags: Array.isArray(row.tags) ? row.tags : [],
     notes: row.notes ?? '',
   }
@@ -137,7 +137,8 @@ export async function listRecipes(): Promise<Recipe[]> {
 
 export async function getRecipe(id: string): Promise<Recipe | null> {
   if (!isSupabaseConfigured) {
-    return readLocal().recipes.find((r) => r.id === id) ?? null
+    const local = readLocal().recipes.find((r) => r.id === id)
+    return local ? normalizeRecipe(local) : null
   }
 
   const sb = requireSupabase()
@@ -176,7 +177,7 @@ export async function createRecipe(input: RecipeInput): Promise<Recipe> {
     }
     state.recipes.unshift(recipe)
     writeLocal(state)
-    return recipe
+    return normalizeRecipe(recipe)
   }
 
   const sb = requireSupabase()
@@ -203,7 +204,7 @@ export async function updateRecipe(
     } as Recipe
     state.recipes[idx] = next
     writeLocal(state)
-    return next
+    return normalizeRecipe(next)
   }
 
   const sb = requireSupabase()
@@ -527,8 +528,4 @@ export async function clearShoppingItems(): Promise<void> {
     .delete()
     .eq('household_id', profile.household_id)
   if (error) throw error
-}
-
-export function ingredientsToLines(ingredients: Ingredient[]): string[] {
-  return ingredients.map((i) => i.text).filter(Boolean)
 }

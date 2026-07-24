@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { deleteRecipe, getRecipe, updateRecipe } from '../lib/api'
 import { recipePhotoUrl } from '../lib/recipePhotos'
 import { scaleIngredients } from '../lib/scale'
+import { countSectionItems } from '../lib/sections'
 import type { Recipe } from '../lib/types'
 
 export function RecipePage() {
@@ -10,7 +11,7 @@ export function RecipePage() {
   const navigate = useNavigate()
   const [recipe, setRecipe] = useState<Recipe | null>(null)
   const [servings, setServings] = useState(4)
-  const [checked, setChecked] = useState<Record<number, boolean>>({})
+  const [checked, setChecked] = useState<Record<string, boolean>>({})
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -26,15 +27,26 @@ export function RecipePage() {
   const scaled = useMemo(() => {
     if (!recipe) return []
     const base = recipe.servings || 4
-    return scaleIngredients(recipe.ingredients, base, servings)
+    return recipe.ingredients.map((section) => ({
+      ...section,
+      items: scaleIngredients(section.items, base, servings),
+    }))
   }, [recipe, servings])
 
   if (error) return <p className="error pad">{error}</p>
   if (!recipe) return <p className="muted pad">Loading…</p>
 
-  const hasIngredients = recipe.ingredients.length > 0
-  const hasSteps = recipe.steps.length > 0
+  const hasIngredients = countSectionItems(recipe.ingredients) > 0
+  const hasSteps = countSectionItems(recipe.steps) > 0
   const photo = recipePhotoUrl(recipe.photo_path)
+
+  // Steps keep counting across sections so "step 5" means the same thing everywhere.
+  let stepsSoFar = 0
+  const stepOffsets = recipe.steps.map((section) => {
+    const offset = stepsSoFar
+    stepsSoFar += section.items.length
+    return offset
+  })
 
   async function remove() {
     if (!confirm(`Delete “${recipe!.title}”?`)) return
@@ -92,18 +104,26 @@ export function RecipePage() {
             </button>
           </div>
           <div className="label">Ingredients</div>
-          <div className="check-list">
-            {scaled.map((ing, i) => (
-              <label key={`${ing.text}-${i}`} className={`check-row ${checked[i] ? 'done' : ''}`}>
-                <input
-                  type="checkbox"
-                  checked={Boolean(checked[i])}
-                  onChange={() => setChecked((c) => ({ ...c, [i]: !c[i] }))}
-                />
-                <span>{ing.text}</span>
-              </label>
-            ))}
-          </div>
+          {scaled.map((section, s) => (
+            <div key={section.title ?? `section-${s}`} className="recipe-section">
+              {section.title ? <h2 className="section-label">{section.title}</h2> : null}
+              <div className="check-list">
+                {section.items.map((ing, i) => {
+                  const key = `${s}-${i}`
+                  return (
+                    <label key={`${ing.text}-${key}`} className={`check-row ${checked[key] ? 'done' : ''}`}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(checked[key])}
+                        onChange={() => setChecked((c) => ({ ...c, [key]: !c[key] }))}
+                      />
+                      <span>{ing.text}</span>
+                    </label>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
         </>
       ) : (
         <div className="note-card" style={{ background: '#fff', border: '1px dashed rgba(46,38,32,0.25)' }}>
@@ -122,13 +142,16 @@ export function RecipePage() {
       {hasSteps ? (
         <>
           <div className="label">Steps</div>
-          <ol style={{ margin: 0, paddingLeft: 18, fontSize: 14 }}>
-            {recipe.steps.map((step, i) => (
-              <li key={i} style={{ marginBottom: 8 }}>
-                {step}
-              </li>
-            ))}
-          </ol>
+          {recipe.steps.map((section, s) => (
+            <div key={section.title ?? `section-${s}`} className="recipe-section">
+              {section.title ? <h2 className="section-label">{section.title}</h2> : null}
+              <ol className="step-list" start={stepOffsets[s] + 1}>
+                {section.items.map((step, i) => (
+                  <li key={i}>{step}</li>
+                ))}
+              </ol>
+            </div>
+          ))}
         </>
       ) : null}
 

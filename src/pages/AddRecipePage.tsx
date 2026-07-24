@@ -3,7 +3,91 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { createRecipe, getRecipe, updateRecipe } from '../lib/api'
 import { importRecipeFromUrl } from '../lib/importRecipe'
 import { recipePhotoUrl, saveRecipePhoto } from '../lib/recipePhotos'
-import { COMMON_TAGS, type Ingredient } from '../lib/types'
+import {
+  draftsToIngredientSections,
+  draftsToStepSections,
+  ingredientSectionsToDrafts,
+  newSectionDraft,
+  stepSectionsToDrafts,
+  type SectionDraft,
+} from '../lib/sections'
+import { COMMON_TAGS } from '../lib/types'
+
+type ImportedSection = { title: string | null; items: string[] }
+
+function importedToDrafts(sections: ImportedSection[]): SectionDraft[] {
+  if (!sections.length) return [newSectionDraft()]
+  return sections.map((s) => newSectionDraft(s.title ?? '', s.items.join('\n')))
+}
+
+function SectionEditor({
+  idPrefix,
+  legend,
+  addLabel,
+  titlePlaceholder,
+  placeholder,
+  drafts,
+  onChange,
+}: {
+  idPrefix: string
+  legend: string
+  addLabel: string
+  titlePlaceholder: string
+  placeholder?: string
+  drafts: SectionDraft[]
+  onChange: (next: SectionDraft[]) => void
+}) {
+  // A single untitled group stays a plain textarea so simple recipes never see section UI.
+  const showTitles = drafts.length > 1 || drafts.some((d) => d.title.trim())
+
+  function update(key: string, patch: Partial<SectionDraft>) {
+    onChange(drafts.map((d) => (d.key === key ? { ...d, ...patch } : d)))
+  }
+
+  return (
+    <div className="section-editor">
+      <div className="label">{legend}</div>
+      {drafts.map((draft, i) => (
+        <div key={draft.key} className="field section-group">
+          {showTitles ? (
+            <div className="section-group-head">
+              <input
+                id={`${idPrefix}-title-${i}`}
+                value={draft.title}
+                placeholder={titlePlaceholder}
+                onChange={(e) => update(draft.key, { title: e.target.value })}
+              />
+              <button
+                type="button"
+                className="btn quiet"
+                onClick={() => {
+                  const next = drafts.filter((d) => d.key !== draft.key)
+                  onChange(next.length ? next : [newSectionDraft()])
+                }}
+              >
+                Remove
+              </button>
+            </div>
+          ) : null}
+          <textarea
+            id={`${idPrefix}-${i}`}
+            rows={5}
+            value={draft.text}
+            placeholder={placeholder}
+            onChange={(e) => update(draft.key, { text: e.target.value })}
+          />
+        </div>
+      ))}
+      <button
+        type="button"
+        className="btn quiet add-section"
+        onClick={() => onChange([...drafts, newSectionDraft()])}
+      >
+        {addLabel}
+      </button>
+    </div>
+  )
+}
 
 export function AddRecipePage() {
   const navigate = useNavigate()
@@ -12,8 +96,8 @@ export function AddRecipePage() {
 
   const [title, setTitle] = useState('')
   const [notes, setNotes] = useState('')
-  const [ingredientsText, setIngredientsText] = useState('')
-  const [stepsText, setStepsText] = useState('')
+  const [ingredientDrafts, setIngredientDrafts] = useState<SectionDraft[]>(() => [newSectionDraft()])
+  const [stepDrafts, setStepDrafts] = useState<SectionDraft[]>(() => [newSectionDraft()])
   const [tags, setTags] = useState<string[]>([])
   const [cookTime, setCookTime] = useState('')
   const [servings, setServings] = useState('4')
@@ -31,8 +115,8 @@ export function AddRecipePage() {
       if (!r) return
       setTitle(r.title)
       setNotes(r.notes)
-      setIngredientsText(r.ingredients.map((i) => i.text).join('\n'))
-      setStepsText(r.steps.join('\n'))
+      setIngredientDrafts(ingredientSectionsToDrafts(r.ingredients))
+      setStepDrafts(stepSectionsToDrafts(r.steps))
       setTags(r.tags)
       setCookTime(r.cook_time_minutes ? String(r.cook_time_minutes) : '')
       setServings(String(r.servings || 4))
@@ -62,8 +146,8 @@ export function AddRecipePage() {
       const imported = await importRecipeFromUrl(importUrl.trim())
       setTitle(imported.title)
       setNotes(imported.notes)
-      setIngredientsText(imported.ingredients.join('\n'))
-      setStepsText(imported.steps.join('\n'))
+      setIngredientDrafts(importedToDrafts(imported.ingredientSections))
+      setStepDrafts(importedToDrafts(imported.stepSections))
       if (imported.cook_time_minutes) setCookTime(String(imported.cook_time_minutes))
       if (imported.servings) setServings(String(imported.servings))
       if (imported.image) {
@@ -87,16 +171,8 @@ export function AddRecipePage() {
     setBusy(true)
     setError('')
     try {
-      const ingredients: Ingredient[] = ingredientsText
-        .split('\n')
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .map((text) => ({ text }))
-
-      const steps = stepsText
-        .split('\n')
-        .map((line) => line.trim())
-        .filter(Boolean)
+      const ingredients = draftsToIngredientSections(ingredientDrafts)
+      const steps = draftsToStepSections(stepDrafts)
 
       const savedPhotoPath = photoFile ? await saveRecipePhoto(photoFile) : photoPath
       const payload = {
@@ -200,25 +276,24 @@ export function AddRecipePage() {
 
       {showExtras ? (
         <>
-          <div className="field">
-            <label htmlFor="ingredients">Ingredients (one per line)</label>
-            <textarea
-              id="ingredients"
-              rows={5}
-              value={ingredientsText}
-              onChange={(e) => setIngredientsText(e.target.value)}
-              placeholder="1½ lb salmon&#10;2 heads broccoli"
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="steps">Steps (one per line)</label>
-            <textarea
-              id="steps"
-              rows={5}
-              value={stepsText}
-              onChange={(e) => setStepsText(e.target.value)}
-            />
-          </div>
+          <SectionEditor
+            idPrefix="ingredients"
+            legend="Ingredients (one per line)"
+            addLabel="+ Add ingredient section"
+            titlePlaceholder="Section name — e.g. Shawarma mix"
+            placeholder="1½ lb salmon&#10;2 heads broccoli"
+            drafts={ingredientDrafts}
+            onChange={setIngredientDrafts}
+          />
+          <SectionEditor
+            idPrefix="steps"
+            legend="Steps (one per line)"
+            addLabel="+ Add step section"
+            titlePlaceholder="Section name — e.g. Roast"
+            drafts={stepDrafts}
+            onChange={setStepDrafts}
+          />
+
           <div className="btn-row">
             <div className="field" style={{ flex: 1 }}>
               <label htmlFor="time">Cook time (min)</label>

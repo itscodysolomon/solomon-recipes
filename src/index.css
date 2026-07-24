@@ -283,6 +283,40 @@ a {
   resize: vertical;
 }
 
+.section-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.section-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+}
+
+.section-group-head input {
+  flex: 1;
+  font-family: Fraunces, Georgia, serif;
+  font-style: italic;
+  font-size: 16px;
+}
+
+.section-group-head .btn.quiet {
+  padding: 4px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.add-section {
+  align-self: flex-start;
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
 .photo-field {
   display: grid;
   gap: 10px;
@@ -449,6 +483,35 @@ a {
 .check-row.done > span {
   text-decoration: line-through;
   color: var(--ink-soft);
+}
+
+.recipe-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.recipe-section + .recipe-section {
+  margin-top: 4px;
+}
+
+.section-label {
+  font-family: Fraunces, Georgia, serif;
+  font-style: italic;
+  font-size: 16px;
+  font-weight: 500;
+  margin: 0;
+  color: var(--espresso);
+}
+
+.step-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 14px;
+}
+
+.step-list li {
+  margin-bottom: 8px;
 }
 
 .shopping-title-row {

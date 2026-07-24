@@ -4,13 +4,19 @@ export type Ingredient = {
   unit?: string | null
 }
 
+/** A named group inside a recipe. A null title renders without a heading. */
+export type RecipeSection<T> = {
+  title: string | null
+  items: T[]
+}
+
 export type Recipe = {
   id: string
   household_id: string
   title: string
   notes: string
-  ingredients: Ingredient[]
-  steps: string[]
+  ingredients: RecipeSection<Ingredient>[]
+  steps: RecipeSection<string>[]
   tags: string[]
   cook_time_minutes: number | null
   servings: number | null
@@ -52,8 +58,8 @@ export type Profile = {
 export type RecipeInput = {
   title: string
   notes?: string
-  ingredients?: Ingredient[]
-  steps?: string[]
+  ingredients?: RecipeSection<Ingredient>[]
+  steps?: RecipeSection<string>[]
   tags?: string[]
   cook_time_minutes?: number | null
   servings?: number | null

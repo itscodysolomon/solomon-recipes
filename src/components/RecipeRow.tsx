@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { recipePhotoUrl } from '../lib/recipePhotos'
+import { countSectionItems } from '../lib/sections'
 import type { Recipe } from '../lib/types'
 
 export function RecipeRow({
@@ -13,7 +14,9 @@ export function RecipeRow({
   const metaParts = [
     recipe.cook_time_minutes ? `${recipe.cook_time_minutes} min` : null,
     recipe.times_cooked > 0 ? `made ${recipe.times_cooked}×` : null,
-    !recipe.ingredients.length && recipe.notes ? recipe.notes.slice(0, 48) : null,
+    countSectionItems(recipe.ingredients) === 0 && recipe.notes
+      ? recipe.notes.slice(0, 48)
+      : null,
   ].filter(Boolean)
 
   return (

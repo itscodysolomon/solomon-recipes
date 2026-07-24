@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   clearPlanEntry,
   errorMessage,
@@ -16,6 +17,7 @@ import {
 import type { PlanEntry, Recipe } from '../lib/types'
 
 export function PlanPage() {
+  const navigate = useNavigate()
   const days = useMemo(() => nextSevenDays(), [])
   const from = toISODate(days[0])
   const to = toISODate(days[6])
@@ -63,7 +65,9 @@ export function PlanPage() {
   }, [selectedDate, byDate])
 
   const plannedCount = entries.filter((e) => e.recipe_id || e.label).length
+  const selectedEntry = selectedDate ? byDate.get(selectedDate) : undefined
   const selectedRecipe = recipeId ? recipes.find((r) => r.id === recipeId) : undefined
+  const attachedTitle = selectedRecipe?.title || selectedEntry?.label || 'Recipe'
   const canSave = Boolean(recipeId || label.trim() || notes.trim())
 
   function pickRecipe(recipe: Recipe) {
@@ -134,21 +138,32 @@ export function PlanPage() {
           const entry = byDate.get(iso)
           const meal = entry?.label || entry?.recipe?.title
           const dayNotes = entry?.notes?.trim()
+          const attachedRecipeId = entry?.recipe_id ?? entry?.recipe?.id ?? null
           const today = isSameDay(day, new Date())
           return (
-            <button
-              key={iso}
-              type="button"
-              className={`day-row ${today ? 'today' : ''}`}
-              onClick={() => setSelectedDate(iso)}
-            >
-              <span className="d">{formatDayLabel(day)}</span>
-              <span className="meal-block">
-                <span className={`meal ${meal ? '' : 'empty'}`}>{meal || '+ add a dinner'}</span>
-                {dayNotes ? <span className="day-note">{dayNotes}</span> : null}
-              </span>
-              {today ? <span className="today-tag">TODAY</span> : null}
-            </button>
+            <div key={iso} className={`day-row ${today ? 'today' : ''}`}>
+              <button
+                type="button"
+                className="day-row-main"
+                onClick={() => setSelectedDate(iso)}
+              >
+                <span className="d">{formatDayLabel(day)}</span>
+                <span className="meal-block">
+                  <span className={`meal ${meal ? '' : 'empty'}`}>{meal || '+ add a dinner'}</span>
+                  {dayNotes ? <span className="day-note">{dayNotes}</span> : null}
+                </span>
+                {today ? <span className="today-tag">TODAY</span> : null}
+              </button>
+              {attachedRecipeId ? (
+                <Link
+                  to={`/recipes/${attachedRecipeId}`}
+                  className="day-open"
+                  aria-label={`Open recipe for ${formatDayLabel(day)}`}
+                >
+                  Open
+                </Link>
+              ) : null}
+            </div>
           )
         })}
       </div>
@@ -161,6 +176,23 @@ export function PlanPage() {
             </h2>
             <p className="meta">Pick a recipe or type a dinner, add a side if you want, then save.</p>
             {error ? <p className="error">{error}</p> : null}
+
+            {recipeId ? (
+              <div className="plan-attached">
+                <div className="plan-attached-copy">
+                  <span className="meta">Attached recipe</span>
+                  <strong>{attachedTitle}</strong>
+                </div>
+                <button
+                  type="button"
+                  className="btn secondary"
+                  disabled={busy}
+                  onClick={() => navigate(`/recipes/${recipeId}`)}
+                >
+                  Open recipe
+                </button>
+              </div>
+            ) : null}
 
             <form className="stack" onSubmit={saveDay} style={{ marginTop: 12 }}>
               <div className="label">From our recipes</div>

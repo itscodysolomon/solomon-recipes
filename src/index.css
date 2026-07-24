@@ -545,19 +545,32 @@ a {
 
 .day-row {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  align-items: stretch;
+  gap: 0;
   background: #fff;
   border: 1px solid var(--line);
   border-radius: 14px;
-  padding: 10px 12px;
   width: 100%;
-  text-align: left;
-  cursor: pointer;
+  overflow: hidden;
 }
 
 .day-row.today {
   border: 1.5px solid var(--terracotta);
+}
+
+.day-row-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
 }
 
 .day-row .d {
@@ -610,6 +623,58 @@ a {
   font-weight: 500;
   font-size: 13px;
   color: rgba(107, 95, 83, 0.65);
+}
+
+.day-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 0 14px;
+  border: none;
+  border-left: 1px solid var(--line);
+  background: var(--oat);
+  color: var(--terracotta-deep);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.day-open:hover {
+  background: rgba(196, 112, 78, 0.12);
+}
+
+.plan-attached {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  background: var(--oat);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.plan-attached-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.plan-attached-copy strong {
+  font-family: Fraunces, Georgia, serif;
+  font-size: 16px;
+  font-weight: 560;
+  line-height: 1.25;
+}
+
+.plan-attached .btn {
+  flex-shrink: 0;
+  padding: 10px 14px;
 }
 
 .today-tag {

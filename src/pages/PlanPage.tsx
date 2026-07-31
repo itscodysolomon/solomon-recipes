@@ -26,6 +26,7 @@ export function PlanPage() {
   const [recipes, setRecipes] = useState<Recipe[]>([])
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [recipeId, setRecipeId] = useState<string | null>(null)
+  const [recipeQuery, setRecipeQuery] = useState('')
   const [label, setLabel] = useState('')
   const [notes, setNotes] = useState('')
   const [error, setError] = useState('')
@@ -57,12 +58,22 @@ export function PlanPage() {
   }, [entries])
 
   useEffect(() => {
-    if (!selectedDate) return
+    if (!selectedDate) {
+      setRecipeQuery('')
+      return
+    }
     const entry = byDate.get(selectedDate)
     setRecipeId(entry?.recipe_id ?? null)
     setLabel(entry?.recipe_id ? '' : (entry?.label ?? ''))
     setNotes(entry?.notes ?? '')
+    setRecipeQuery('')
   }, [selectedDate, byDate])
+
+  const filteredRecipes = useMemo(() => {
+    const q = recipeQuery.trim().toLowerCase()
+    if (!q) return recipes
+    return recipes.filter((r) => r.title.toLowerCase().includes(q))
+  }, [recipes, recipeQuery])
 
   const plannedCount = entries.filter((e) => e.recipe_id || e.label).length
   const selectedEntry = selectedDate ? byDate.get(selectedDate) : undefined
@@ -73,6 +84,10 @@ export function PlanPage() {
   function pickRecipe(recipe: Recipe) {
     setRecipeId(recipe.id)
     setLabel('')
+  }
+
+  function closeModal() {
+    setSelectedDate(null)
   }
 
   function onLabelChange(value: string) {
@@ -99,7 +114,7 @@ export function PlanPage() {
               label: label.trim() || null,
               notes: notes.trim(),
             })
-      setSelectedDate(null)
+      closeModal()
       setNotice(result.warning ?? '')
       setError('')
       await refresh()
@@ -115,7 +130,7 @@ export function PlanPage() {
     setBusy(true)
     try {
       await clearPlanEntry(selectedDate)
-      setSelectedDate(null)
+      closeModal()
       await refresh()
     } finally {
       setBusy(false)
@@ -169,7 +184,7 @@ export function PlanPage() {
       </div>
 
       {selectedDate ? (
-        <div className="modal-backdrop" onClick={() => setSelectedDate(null)}>
+        <div className="modal-backdrop" onClick={closeModal}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <h2 className="page-title" style={{ fontSize: 22 }}>
               Plan {selectedDate}
@@ -196,23 +211,41 @@ export function PlanPage() {
 
             <form className="stack" onSubmit={saveDay} style={{ marginTop: 12 }}>
               <div className="label">From our recipes</div>
+              <input
+                className="search"
+                type="search"
+                value={recipeQuery}
+                onChange={(e) => setRecipeQuery(e.target.value)}
+                placeholder="Search recipes…"
+                aria-label="Search recipes"
+                autoComplete="off"
+                disabled={busy}
+              />
               <div className="card-list" style={{ maxHeight: 220, overflow: 'auto' }}>
-                {recipes.map((r) => (
-                  <button
-                    key={r.id}
-                    type="button"
-                    className={`recipe-row ${recipeId === r.id ? 'selected' : ''}`}
-                    style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
-                    disabled={busy}
-                    onClick={() => pickRecipe(r)}
-                  >
-                    <div className="thumb">{r.title.charAt(0)}</div>
-                    <div className="body">
-                      <h3>{r.title}</h3>
-                      <p>{r.cook_time_minutes ? `${r.cook_time_minutes} min` : 'Recipe'}</p>
-                    </div>
-                  </button>
-                ))}
+                {filteredRecipes.length === 0 ? (
+                  <p className="meta" style={{ padding: '8px 4px' }}>
+                    {recipeQuery.trim()
+                      ? 'No recipes match that search.'
+                      : 'No recipes yet. Add one from the Recipes tab.'}
+                  </p>
+                ) : (
+                  filteredRecipes.map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      className={`recipe-row ${recipeId === r.id ? 'selected' : ''}`}
+                      style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
+                      disabled={busy}
+                      onClick={() => pickRecipe(r)}
+                    >
+                      <div className="thumb">{r.title.charAt(0)}</div>
+                      <div className="body">
+                        <h3>{r.title}</h3>
+                        <p>{r.cook_time_minutes ? `${r.cook_time_minutes} min` : 'Recipe'}</p>
+                      </div>
+                    </button>
+                  ))
+                )}
               </div>
 
               <div className="field">
@@ -237,7 +270,7 @@ export function PlanPage() {
               </div>
 
               <div className="btn-row">
-                <button type="button" className="btn quiet" onClick={() => setSelectedDate(null)}>
+                <button type="button" className="btn quiet" onClick={closeModal}>
                   Cancel
                 </button>
                 <button type="submit" className="btn primary" disabled={busy || !canSave}>

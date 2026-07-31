@@ -735,6 +735,13 @@ a {
   line-height: 1.25;
 }
 
+.plan-attached-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+}
+
 .plan-attached .btn {
   flex-shrink: 0;
   padding: 10px 14px;

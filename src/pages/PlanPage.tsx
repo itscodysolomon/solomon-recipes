@@ -63,11 +63,19 @@ export function PlanPage() {
       return
     }
     const entry = byDate.get(selectedDate)
-    setRecipeId(entry?.recipe_id ?? null)
-    setLabel(entry?.recipe_id ? '' : (entry?.label ?? ''))
+    const linkedId =
+      entry?.recipe_id ??
+      entry?.recipe?.id ??
+      (entry?.label
+        ? recipes.find((r) => r.title.trim().toLowerCase() === entry.label!.trim().toLowerCase())
+            ?.id
+        : null) ??
+      null
+    setRecipeId(linkedId)
+    setLabel(linkedId ? '' : (entry?.label ?? ''))
     setNotes(entry?.notes ?? '')
     setRecipeQuery('')
-  }, [selectedDate, byDate])
+  }, [selectedDate, byDate, recipes])
 
   const filteredRecipes = useMemo(() => {
     const q = recipeQuery.trim().toLowerCase()
@@ -78,12 +86,27 @@ export function PlanPage() {
   const plannedCount = entries.filter((e) => e.recipe_id || e.label).length
   const selectedEntry = selectedDate ? byDate.get(selectedDate) : undefined
   const selectedRecipe = recipeId ? recipes.find((r) => r.id === recipeId) : undefined
-  const attachedTitle = selectedRecipe?.title || selectedEntry?.label || 'Recipe'
+  const attachedTitle =
+    selectedRecipe?.title || selectedEntry?.recipe?.title || selectedEntry?.label || 'Recipe'
   const canSave = Boolean(recipeId || label.trim() || notes.trim())
+
+  function recipeIdForEntry(entry: PlanEntry | undefined): string | null {
+    if (!entry) return null
+    if (entry.recipe_id) return entry.recipe_id
+    if (entry.recipe?.id) return entry.recipe.id
+    const title = entry.label?.trim().toLowerCase()
+    if (!title) return null
+    // Recover Open for dinners saved as a title only (no recipe_id).
+    return recipes.find((r) => r.title.trim().toLowerCase() === title)?.id ?? null
+  }
 
   function pickRecipe(recipe: Recipe) {
     setRecipeId(recipe.id)
     setLabel('')
+  }
+
+  function clearAttachedRecipe() {
+    setRecipeId(null)
   }
 
   function closeModal() {
@@ -92,7 +115,12 @@ export function PlanPage() {
 
   function onLabelChange(value: string) {
     setLabel(value)
-    if (value.trim()) setRecipeId(null)
+    const trimmed = value.trim()
+    if (!trimmed) return
+    // Keep the attachment when the field is filled with the recipe title
+    // (common with mobile autofill); only detach for a different dinner name.
+    if (recipeId && trimmed.toLowerCase() === attachedTitle.toLowerCase()) return
+    setRecipeId(null)
   }
 
   async function saveDay(e: FormEvent) {
@@ -100,20 +128,19 @@ export function PlanPage() {
     if (!selectedDate || !canSave) return
     setBusy(true)
     try {
-      const result =
-        recipeId && selectedRecipe
-          ? await upsertPlanEntry({
-              date: selectedDate,
-              recipe_id: selectedRecipe.id,
-              label: selectedRecipe.title,
-              notes: notes.trim(),
-            })
-          : await upsertPlanEntry({
-              date: selectedDate,
-              recipe_id: null,
-              label: label.trim() || null,
-              notes: notes.trim(),
-            })
+      const result = recipeId
+        ? await upsertPlanEntry({
+            date: selectedDate,
+            recipe_id: recipeId,
+            label: selectedRecipe?.title || attachedTitle,
+            notes: notes.trim(),
+          })
+        : await upsertPlanEntry({
+            date: selectedDate,
+            recipe_id: null,
+            label: label.trim() || null,
+            notes: notes.trim(),
+          })
       closeModal()
       setNotice(result.warning ?? '')
       setError('')
@@ -153,7 +180,7 @@ export function PlanPage() {
           const entry = byDate.get(iso)
           const meal = entry?.label || entry?.recipe?.title
           const dayNotes = entry?.notes?.trim()
-          const attachedRecipeId = entry?.recipe_id ?? entry?.recipe?.id ?? null
+          const attachedRecipeId = recipeIdForEntry(entry)
           const today = isSameDay(day, new Date())
           return (
             <div key={iso} className={`day-row ${today ? 'today' : ''}`}>
@@ -198,14 +225,24 @@ export function PlanPage() {
                   <span className="meta">Attached recipe</span>
                   <strong>{attachedTitle}</strong>
                 </div>
-                <button
-                  type="button"
-                  className="btn secondary"
-                  disabled={busy}
-                  onClick={() => navigate(`/recipes/${recipeId}`)}
-                >
-                  Open recipe
-                </button>
+                <div className="plan-attached-actions">
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    disabled={busy}
+                    onClick={() => navigate(`/recipes/${recipeId}`)}
+                  >
+                    Open recipe
+                  </button>
+                  <button
+                    type="button"
+                    className="btn quiet"
+                    disabled={busy}
+                    onClick={clearAttachedRecipe}
+                  >
+                    Detach
+                  </button>
+                </div>
               </div>
             ) : null}
 
@@ -255,6 +292,9 @@ export function PlanPage() {
                   value={label}
                   onChange={(e) => onLabelChange(e.target.value)}
                   placeholder="Leftovers, takeout…"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  disabled={busy || Boolean(recipeId)}
                 />
               </div>
 
@@ -266,6 +306,7 @@ export function PlanPage() {
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Roasted broccoli, rice…"
+                  autoComplete="off"
                 />
               </div>
 

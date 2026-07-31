@@ -1,4 +1,4 @@
-const CACHE = 'solomons-cook-v1'
+const CACHE = 'solomons-cook-v2'
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -22,8 +22,8 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url)
 
-  // Atmosphere photos + app assets: cache-first
-  if (url.pathname.includes('/photos/') || url.pathname.includes('/assets/')) {
+  // Atmosphere photos: cache-first. App JS/CSS: network-first so deploys land.
+  if (url.pathname.includes('/photos/')) {
     event.respondWith(
       caches.open(CACHE).then(async (cache) => {
         const cached = await cache.match(request)
@@ -32,6 +32,21 @@ self.addEventListener('fetch', (event) => {
         if (response.ok) cache.put(request, response.clone())
         return response
       }),
+    )
+    return
+  }
+
+  if (url.pathname.includes('/assets/')) {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response.ok) {
+            const copy = response.clone()
+            void caches.open(CACHE).then((cache) => cache.put(request, copy))
+          }
+          return response
+        })
+        .catch(() => caches.match(request).then((cached) => cached || Response.error())),
     )
     return
   }

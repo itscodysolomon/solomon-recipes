@@ -2,6 +2,22 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      // A page saved before a deploy points at asset files that no longer exist,
+      // which leaves a blank screen. Fetch the current page and reload, once a minute at most.
+      window.addEventListener(
+        'error',
+        (event) => {
+          const url = event.target && (event.target.src || event.target.href)
+          if (!url || !url.includes('/assets/')) return
+          const last = Number(sessionStorage.getItem('asset-reload') || 0)
+          if (Date.now() - last < 60000) return
+          sessionStorage.setItem('asset-reload', String(Date.now()))
+          fetch(location.pathname, { cache: 'reload' }).then(() => location.reload(), () => {})
+        },
+        true,
+      )
+    </script>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#FAF5EC" />

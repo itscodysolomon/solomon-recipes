@@ -386,6 +386,52 @@ export async function listShoppingItems(): Promise<ShoppingItem[]> {
   return data ?? []
 }
 
+/** How often an open list re-checks, in case a live update was missed. */
+const SHOPPING_POLL_MS = 10_000
+
+/**
+ * Calls onChange whenever the shopping list may have changed on another device.
+ * Live updates need migration 003; the poll covers a missing migration or a
+ * dropped connection.
+ */
+export function watchShoppingItems(onChange: () => void): () => void {
+  if (!isSupabaseConfigured) return () => {}
+
+  const sb = requireSupabase()
+  let timer: number | undefined
+  // One reorder or clear produces an event per row, so group them.
+  const notify = () => {
+    window.clearTimeout(timer)
+    timer = window.setTimeout(onChange, 100)
+  }
+  const notifyIfVisible = () => {
+    if (document.visibilityState === 'visible') notify()
+  }
+
+  const channel = sb
+    // Unique name: a remount must not reuse a channel that is still closing.
+    .channel(`shopping-items-${uid()}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'shopping_items' },
+      notify,
+    )
+    .subscribe((status) => {
+      // Also fires after a reconnect, to catch up on anything missed.
+      if (status === 'SUBSCRIBED') notify()
+    })
+
+  const poll = window.setInterval(notifyIfVisible, SHOPPING_POLL_MS)
+  document.addEventListener('visibilitychange', notifyIfVisible)
+
+  return () => {
+    window.clearTimeout(timer)
+    window.clearInterval(poll)
+    document.removeEventListener('visibilitychange', notifyIfVisible)
+    void sb.removeChannel(channel)
+  }
+}
+
 export async function replaceShoppingList(
   items: Omit<ShoppingItem, 'id' | 'household_id' | 'created_at'>[],
 ): Promise<ShoppingItem[]> {

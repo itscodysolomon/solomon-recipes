@@ -83,8 +83,8 @@ function SortableShoppingItem({
         onClick={() => onSelect(item.id)}
       >
         {item.name}
+        {item.source_note ? <span className="shopping-source">{item.source_note}</span> : null}
       </button>
-      {item.source_note ? <span className="shopping-source">{item.source_note}</span> : null}
       <button
         type="button"
         className="remove-item"

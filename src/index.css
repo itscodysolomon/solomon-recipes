@@ -612,6 +612,8 @@ a {
 }
 
 .shopping-source {
+  display: block;
+  margin-top: 2px;
   color: var(--ink-soft);
   font-size: 11px;
 }

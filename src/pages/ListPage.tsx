@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   closestCenter,
   DndContext,
@@ -19,6 +19,7 @@ import {
 import { CSS } from '@dnd-kit/utilities'
 import {
   addShoppingItem,
+  addShoppingItemBelow,
   clearShoppingItems,
   deleteShoppingItem,
   errorMessage,
@@ -32,11 +33,15 @@ import type { ShoppingItem } from '../lib/types'
 
 function SortableShoppingItem({
   item,
+  selected,
   onToggle,
+  onSelect,
   onRemove,
 }: {
   item: ShoppingItem
+  selected: boolean
   onToggle: (item: ShoppingItem) => void
+  onSelect: (id: string) => void
   onRemove: (id: string) => void
 }) {
   const {
@@ -69,8 +74,16 @@ function SortableShoppingItem({
         type="checkbox"
         checked={item.checked}
         onChange={() => onToggle(item)}
+        aria-label={`Check off ${item.name}`}
       />
-      <span className="shopping-name">{item.name}</span>
+      <button
+        type="button"
+        className="shopping-name"
+        aria-expanded={selected}
+        onClick={() => onSelect(item.id)}
+      >
+        {item.name}
+      </button>
       {item.source_note ? <span className="shopping-source">{item.source_note}</span> : null}
       <button
         type="button"
@@ -84,9 +97,57 @@ function SortableShoppingItem({
   )
 }
 
+function InsertItemForm({
+  aboveName,
+  value,
+  saving,
+  onChange,
+  onSubmit,
+  onCancel,
+}: {
+  aboveName: string
+  value: string
+  saving: boolean
+  onChange: (value: string) => void
+  onSubmit: (e: FormEvent) => void
+  onCancel: () => void
+}) {
+  return (
+    <form className="insert-row" onSubmit={onSubmit}>
+      <input
+        autoFocus
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') onCancel()
+        }}
+        enterKeyHint="done"
+        placeholder="New item"
+        aria-label={`New item below ${aboveName}`}
+      />
+      <button type="submit" className="insert-save" disabled={saving || !value.trim()}>
+        {saving ? 'Adding…' : 'Add'}
+      </button>
+      <button
+        type="button"
+        className="remove-item"
+        onClick={onCancel}
+        aria-label="Cancel new item"
+      >
+        ×
+      </button>
+    </form>
+  )
+}
+
 export function ListPage() {
   const [items, setItems] = useState<ShoppingItem[]>([])
   const [draft, setDraft] = useState('')
+  // Tapping an item selects it and shows a plus below; the plus opens the input.
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [insertOpen, setInsertOpen] = useState(false)
+  const [insertDraft, setInsertDraft] = useState('')
+  const [inserting, setInserting] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [clearing, setClearing] = useState(false)
@@ -172,6 +233,42 @@ export function ListPage() {
     }, 'Could not add the item')
   }
 
+  function closeInsert() {
+    setSelectedId(null)
+    setInsertOpen(false)
+    setInsertDraft('')
+  }
+
+  function selectItem(id: string) {
+    if (inserting) return
+    if (insertOpen && insertDraft.trim()) {
+      setSelectedId(id) // move the open input, so typed text is never lost
+    } else if (id === selectedId) {
+      closeInsert()
+    } else {
+      setSelectedId(id)
+      setInsertOpen(false)
+    }
+  }
+
+  async function onInsert(e: FormEvent) {
+    e.preventDefault()
+    const name = insertDraft.trim()
+    const aboveId = selectedId
+    if (!name || !aboveId || inserting) return
+    setInserting(true)
+    await save(async () => {
+      const item = await addShoppingItemBelow(name, aboveId)
+      setItems((prev) => {
+        const index = prev.findIndex((i) => i.id === aboveId)
+        if (index < 0) return [...prev, item]
+        return [...prev.slice(0, index + 1), item, ...prev.slice(index + 1)]
+      })
+      closeInsert()
+    }, 'Could not add the item')
+    setInserting(false)
+  }
+
   async function remove(id: string) {
     setItems((prev) => prev.filter((i) => i.id !== id))
     await save(() => deleteShoppingItem(id), 'Could not remove the item')
@@ -214,9 +311,23 @@ export function ListPage() {
     await save(async () => {
       await clearShoppingItems()
       setItems([])
+      closeInsert()
     }, 'Could not clear the list')
     setClearing(false)
   }
+
+  const selectedItem = items.find((item) => item.id === selectedId)
+  const insertForm = insertOpen ? (
+    <InsertItemForm
+      key={selectedId}
+      aboveName={selectedItem?.name ?? 'the list'}
+      value={insertDraft}
+      saving={inserting}
+      onChange={setInsertDraft}
+      onSubmit={(e) => void onInsert(e)}
+      onCancel={closeInsert}
+    />
+  ) : null
 
   return (
     <div className="stack" style={{ paddingTop: 16 }}>
@@ -271,13 +382,32 @@ export function ListPage() {
           >
             <div className="shopping-list">
               {items.map((item) => (
-                <SortableShoppingItem
-                  key={item.id}
-                  item={item}
-                  onToggle={(next) => void toggle(next)}
-                  onRemove={(id) => void remove(id)}
-                />
+                <Fragment key={item.id}>
+                  <SortableShoppingItem
+                    item={item}
+                    selected={item.id === selectedId}
+                    onToggle={(next) => void toggle(next)}
+                    onSelect={selectItem}
+                    onRemove={(id) => void remove(id)}
+                  />
+                  {item.id === selectedId
+                    ? (insertForm ?? (
+                        <button
+                          type="button"
+                          className="insert-below"
+                          onClick={() => setInsertOpen(true)}
+                          aria-label={`Add an item below ${item.name}`}
+                        >
+                          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                            <path d="M8 2v12M2 8h12" />
+                          </svg>
+                        </button>
+                      ))
+                    : null}
+                </Fragment>
               ))}
+              {/* The item above was removed, maybe on another phone: keep the text. */}
+              {selectedItem ? null : insertForm}
             </div>
           </SortableContext>
         </DndContext>

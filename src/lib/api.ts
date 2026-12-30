@@ -424,9 +424,25 @@ export async function swapPlanDays(from: string, to: string): Promise<void> {
   if (swapped.error) throw swapped.error
 }
 
+// Items are ordered by created_at. Neighbors can be 1 ms apart after a reorder,
+// so placing an item between two others needs the database's microseconds,
+// which Date drops.
+function toMicros(timestamp: string): number {
+  const fraction = /\.(\d+)/.exec(timestamp)?.[1] ?? ''
+  const seconds = Math.floor(Date.parse(timestamp) / 1000)
+  return seconds * 1_000_000 + Number(fraction.padEnd(6, '0').slice(0, 6))
+}
+
+function fromMicros(micros: number): string {
+  const extra = String(micros % 1000).padStart(3, '0')
+  return new Date(Math.floor(micros / 1000)).toISOString().replace('Z', `${extra}Z`)
+}
+
 export async function listShoppingItems(): Promise<ShoppingItem[]> {
   if (!isSupabaseConfigured) {
-    return readLocal().shopping.sort((a, b) => a.created_at.localeCompare(b.created_at))
+    return readLocal().shopping.sort(
+      (a, b) => toMicros(a.created_at) - toMicros(b.created_at),
+    )
   }
 
   const sb = requireSupabase()
@@ -538,7 +554,10 @@ export async function updateShoppingItem(
   if (error) throw error
 }
 
-export async function addShoppingItem(name: string): Promise<ShoppingItem> {
+export async function addShoppingItem(
+  name: string,
+  createdAt?: string,
+): Promise<ShoppingItem> {
   const profile = await getProfile()
   if (!profile?.household_id) throw new Error('No household')
 
@@ -554,7 +573,7 @@ export async function addShoppingItem(name: string): Promise<ShoppingItem> {
     const state = readLocal()
     const item: ShoppingItem = {
       id: uid(),
-      created_at: new Date().toISOString(),
+      created_at: createdAt ?? new Date().toISOString(),
       ...payload,
     }
     state.shopping.push(item)
@@ -565,11 +584,38 @@ export async function addShoppingItem(name: string): Promise<ShoppingItem> {
   const sb = requireSupabase()
   const { data, error } = await sb
     .from('shopping_items')
-    .insert(payload)
+    // An undefined created_at is left out, so the database sets it.
+    .insert({ ...payload, created_at: createdAt })
     .select('*')
     .single()
   if (error) throw error
   return data as ShoppingItem
+}
+
+/** Adds an item right below another one, or at the end if that one is gone. */
+export async function addShoppingItemBelow(
+  name: string,
+  aboveId: string,
+): Promise<ShoppingItem> {
+  // Read the saved order first: another device may have changed it.
+  let items = await listShoppingItems()
+  let index = items.findIndex((item) => item.id === aboveId)
+  if (index < 0) return addShoppingItem(name)
+
+  const gapBelow = () =>
+    index + 1 < items.length
+      ? toMicros(items[index + 1].created_at) - toMicros(items[index].created_at)
+      : 2000 // last item: go 1 ms after it
+  if (gapBelow() < 2) {
+    // No room left between the two, so space the whole list out again.
+    await reorderShoppingItems(items.map((item) => item.id))
+    items = await listShoppingItems()
+    index = items.findIndex((item) => item.id === aboveId)
+    if (index < 0) return addShoppingItem(name)
+  }
+
+  const createdAt = toMicros(items[index].created_at) + Math.floor(gapBelow() / 2)
+  return addShoppingItem(name, fromMicros(createdAt))
 }
 
 export async function deleteShoppingItem(id: string): Promise<void> {

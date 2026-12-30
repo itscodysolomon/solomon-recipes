@@ -27,6 +27,7 @@ import {
   updateShoppingItem,
   watchShoppingItems,
 } from '../lib/api'
+import { sortByPublixRoute } from '../lib/publixRoute'
 import type { ShoppingItem } from '../lib/types'
 
 function SortableShoppingItem({
@@ -89,6 +90,8 @@ export function ListPage() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [clearing, setClearing] = useState(false)
+  const [sorting, setSorting] = useState(false)
+  const [sortNote, setSortNote] = useState('')
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, {
@@ -189,6 +192,22 @@ export function ListPage() {
     endEdit() // matches beginEdit in onDragStart
   }
 
+  async function publixSort() {
+    const { sorted, unplaced } = sortByPublixRoute(items)
+    setSortNote('')
+    setSorting(true)
+    setItems(sorted)
+    await save(async () => {
+      await reorderShoppingItems(sorted.map((item) => item.id))
+      setSortNote(
+        unplaced.length > 0
+          ? `Sorted. At the bottom, not sure where to find: ${unplaced.map((i) => i.name).join(', ')}.`
+          : 'Sorted in the order you walk the store.',
+      )
+    }, 'Could not save the new order')
+    setSorting(false)
+  }
+
   async function clearAll() {
     if (!confirm(`Clear all ${items.length} items from the shopping list?`)) return
     setClearing(true)
@@ -214,10 +233,25 @@ export function ListPage() {
           </button>
         ) : null}
       </div>
-      <p className="meta">
-        {items.length === 0
-          ? 'Add items below as you think of them.'
-          : `${items.filter((i) => !i.checked).length} remaining · ${items.length} total`}
+      <div className="shopping-title-row">
+        <p className="meta">
+          {items.length === 0
+            ? 'Add items below as you think of them.'
+            : `${items.filter((i) => !i.checked).length} remaining · ${items.length} total`}
+        </p>
+        {items.length > 1 ? (
+          <button
+            type="button"
+            className="btn quiet publix-sort"
+            disabled={sorting || clearing}
+            onClick={() => void publixSort()}
+          >
+            {sorting ? 'Sorting…' : 'Publix sort'}
+          </button>
+        ) : null}
+      </div>
+      <p className="meta" role="status" hidden={!sortNote || items.length === 0}>
+        {sortNote}
       </p>
 
       {error ? <p className="error">{error}</p> : null}

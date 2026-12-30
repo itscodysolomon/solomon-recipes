@@ -614,7 +614,49 @@ a {
   border: 1px solid var(--line);
   border-radius: 14px;
   width: 100%;
+}
+
+.day-date {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  flex-shrink: 0;
+  padding: 8px 4px 8px 12px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.day-dinner {
+  display: flex;
+  align-items: stretch;
+  flex: 1;
+  min-width: 0;
+  min-height: 46px;
+  position: relative;
+  z-index: 1; /* above the rows, so a dinner stays visible while it moves */
+  background: #fff;
+  border-radius: 13px;
   overflow: hidden;
+}
+
+.day-row.dragging .day-dinner {
+  z-index: 5;
+  box-shadow: 0 8px 24px rgba(46, 38, 32, 0.16);
+}
+
+.day-dinner .drag-handle {
+  flex-shrink: 0;
+  width: 36px;
+  padding: 5px 10px;
+}
+
+/* Keeps empty days lined up with the ones that have a handle. */
+.day-dinner .day-row-main:first-child {
+  padding-left: 36px;
 }
 
 .day-row.today {
@@ -627,7 +669,7 @@ a {
   gap: 10px;
   flex: 1;
   min-width: 0;
-  padding: 10px 12px;
+  padding: 10px 12px 10px 0;
   border: none;
   background: transparent;
   text-align: left;

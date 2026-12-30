@@ -372,6 +372,58 @@ export async function clearPlanEntry(date: string): Promise<void> {
   if (error) throw error
 }
 
+/** Moves a day's dinner and note to another day, swapping with whatever is there. */
+export async function swapPlanDays(from: string, to: string): Promise<void> {
+  if (!isSupabaseConfigured) {
+    const state = readLocal()
+    state.plan = state.plan.map((p) => {
+      if (p.date === from) return { ...p, date: to }
+      if (p.date === to) return { ...p, date: from }
+      return p
+    })
+    writeLocal(state)
+    return
+  }
+
+  const profile = await getProfile()
+  if (!profile?.household_id) throw new Error('No household')
+  const sb = requireSupabase()
+
+  // Read both days again so a change made on another device is not overwritten.
+  const { data, error } = await sb
+    .from('plan_entries')
+    .select('*')
+    .eq('household_id', profile.household_id)
+    .in('date', [from, to])
+  if (error) throw error
+  const rows = (data ?? []) as PlanEntry[]
+  const source = rows.find((r) => r.date === from)
+  const target = rows.find((r) => r.date === to)
+  if (!source) throw new Error('That dinner was changed on another device.')
+
+  if (!target) {
+    const moved = await sb.from('plan_entries').update({ date: to }).eq('id', source.id)
+    if (moved.error) throw moved.error
+    return
+  }
+
+  // Dates are unique per household, so trade the contents rather than the
+  // dates. A single upsert means both days change or neither does.
+  const contentsOn = (date: string, row: PlanEntry) => ({
+    household_id: profile.household_id,
+    date,
+    recipe_id: row.recipe_id,
+    label: row.label,
+    ...('notes' in row ? { notes: row.notes } : {}), // absent before migration 002
+  })
+  const swapped = await sb
+    .from('plan_entries')
+    .upsert([contentsOn(to, source), contentsOn(from, target)], {
+      onConflict: 'household_id,date',
+    })
+  if (swapped.error) throw swapped.error
+}
+
 export async function listShoppingItems(): Promise<ShoppingItem[]> {
   if (!isSupabaseConfigured) {
     return readLocal().shopping.sort((a, b) => a.created_at.localeCompare(b.created_at))

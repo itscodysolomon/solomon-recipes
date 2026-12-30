@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   closestCenter,
   DndContext,
@@ -21,9 +21,11 @@ import {
   addShoppingItem,
   clearShoppingItems,
   deleteShoppingItem,
+  errorMessage,
   listShoppingItems,
   reorderShoppingItems,
   updateShoppingItem,
+  watchShoppingItems,
 } from '../lib/api'
 import type { ShoppingItem } from '../lib/types'
 
@@ -95,72 +97,106 @@ export function ListPage() {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
 
-  async function refresh() {
-    setLoading(true)
+  // Local edits (saves in flight, or a drag) that a reload must not overwrite.
+  const pendingEdits = useRef(0)
+  const latestSync = useRef(0)
+  const loaded = useRef(false)
+
+  const sync = useCallback(async () => {
+    if (pendingEdits.current > 0) return // endEdit syncs once edits finish
+    const id = ++latestSync.current
     try {
-      setItems(await listShoppingItems())
+      const next = await listShoppingItems()
+      if (id !== latestSync.current) return
+      setItems(next)
+      if (!loaded.current) setError('')
+      loaded.current = true
+      setLoading(false)
+    } catch (err) {
+      // A failed background reload keeps the list as is; the next one retries.
+      if (id !== latestSync.current || loaded.current) return
+      setError(errorMessage(err, 'Could not load list'))
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void sync()
+    return watchShoppingItems(() => void sync())
+  }, [sync])
+
+  function beginEdit() {
+    pendingEdits.current += 1
+    latestSync.current += 1 // discard any reload that started before this edit
+  }
+
+  function endEdit() {
+    pendingEdits.current -= 1
+    void sync()
+  }
+
+  async function save(write: () => Promise<void>, failure: string) {
+    const previous = items
+    beginEdit()
+    try {
+      await write()
       setError('')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load list')
+      setItems(previous)
+      setError(errorMessage(err, failure))
     } finally {
-      setLoading(false)
+      endEdit()
     }
   }
 
-  useEffect(() => {
-    void refresh()
-  }, [])
-
   async function toggle(item: ShoppingItem) {
-    await updateShoppingItem(item.id, { checked: !item.checked })
-    setItems((prev) =>
-      prev.map((i) => (i.id === item.id ? { ...i, checked: !i.checked } : i)),
+    const checked = !item.checked
+    setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, checked } : i)))
+    await save(
+      () => updateShoppingItem(item.id, { checked }),
+      'Could not update the item',
     )
   }
 
   async function onAdd(e: FormEvent) {
     e.preventDefault()
-    if (!draft.trim()) return
-    const item = await addShoppingItem(draft.trim())
-    setItems((prev) => [...prev, item])
-    setDraft('')
+    const name = draft.trim()
+    if (!name) return
+    await save(async () => {
+      const item = await addShoppingItem(name)
+      setItems((prev) => [...prev, item])
+      setDraft('')
+    }, 'Could not add the item')
   }
 
   async function remove(id: string) {
-    await deleteShoppingItem(id)
     setItems((prev) => prev.filter((i) => i.id !== id))
+    await save(() => deleteShoppingItem(id), 'Could not remove the item')
   }
 
   async function onDragEnd(event: DragEndEvent) {
     const { active, over } = event
-    if (!over || active.id === over.id) return
-
-    const previous = items
-    const oldIndex = items.findIndex((item) => item.id === active.id)
-    const newIndex = items.findIndex((item) => item.id === over.id)
-    const reordered = arrayMove(items, oldIndex, newIndex)
-    setItems(reordered)
-    try {
-      await reorderShoppingItems(reordered.map((item) => item.id))
-      setError('')
-    } catch (err) {
-      setItems(previous)
-      setError(err instanceof Error ? err.message : 'Could not save the new order')
+    if (over && active.id !== over.id) {
+      const oldIndex = items.findIndex((item) => item.id === active.id)
+      const newIndex = items.findIndex((item) => item.id === over.id)
+      const reordered = arrayMove(items, oldIndex, newIndex)
+      setItems(reordered)
+      await save(
+        () => reorderShoppingItems(reordered.map((item) => item.id)),
+        'Could not save the new order',
+      )
     }
+    endEdit() // matches beginEdit in onDragStart
   }
 
   async function clearAll() {
     if (!confirm(`Clear all ${items.length} items from the shopping list?`)) return
     setClearing(true)
-    try {
+    await save(async () => {
       await clearShoppingItems()
       setItems([])
-      setError('')
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not clear the list')
-    } finally {
-      setClearing(false)
-    }
+    }, 'Could not clear the list')
+    setClearing(false)
   }
 
   return (
@@ -188,7 +224,13 @@ export function ListPage() {
       {loading ? <p className="muted">Loading…</p> : null}
 
       {items.length > 0 ? (
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragStart={beginEdit}
+          onDragCancel={endEdit}
+          onDragEnd={onDragEnd}
+        >
           <SortableContext
             items={items.map((item) => item.id)}
             strategy={verticalListSortingStrategy}

@@ -1,10 +1,27 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import {
+  closestCenter,
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  TouchSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core'
+import {
+  rectSwappingStrategy,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+} from '@dnd-kit/sortable'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   clearPlanEntry,
   errorMessage,
   listPlanEntries,
   listRecipes,
+  swapPlanDays,
   upsertPlanEntry,
 } from '../lib/api'
 import {
@@ -15,6 +32,82 @@ import {
   toISODate,
 } from '../lib/dates'
 import type { PlanEntry, Recipe } from '../lib/types'
+
+/** The day stays put; its dinner can be dragged onto another day to swap them. */
+function PlanDay({
+  day,
+  entry,
+  busy,
+  onSelect,
+}: {
+  day: Date
+  entry: PlanEntry | undefined
+  busy: boolean
+  onSelect: () => void
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: toISODate(day),
+    disabled: { draggable: !entry || busy, droppable: false },
+  })
+  const meal = entry?.label || entry?.recipe?.title
+  const dayNotes = entry?.notes?.trim()
+  const attachedRecipeId = entry?.recipe_id ?? entry?.recipe?.id ?? null
+  const today = isSameDay(day, new Date())
+
+  return (
+    <div className={`day-row ${today ? 'today' : ''} ${isDragging ? 'dragging' : ''}`}>
+      {/* Pointer shortcut only: the dinner button beside it does the same. */}
+      <button type="button" className="day-date" tabIndex={-1} disabled={busy} onClick={onSelect}>
+        <span className="d">{formatDayLabel(day)}</span>
+        {today ? <span className="today-tag">TODAY</span> : null}
+      </button>
+      <div
+        ref={setNodeRef}
+        className="day-dinner"
+        style={{
+          transform: transform ? `translate3d(0, ${transform.y}px, 0)` : undefined,
+          transition,
+        }}
+      >
+        {entry ? (
+          <button
+            type="button"
+            className="drag-handle"
+            disabled={busy}
+            {...attributes}
+            {...listeners}
+            aria-label={`Move ${meal || dayNotes || 'dinner'} from ${formatDayLabel(day)}`}
+          >
+            <span />
+            <span />
+            <span />
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="day-row-main"
+          aria-label={`${formatDayLabel(day)}: ${meal || 'add a dinner'}${dayNotes ? `, ${dayNotes}` : ''}`}
+          disabled={busy}
+          onClick={onSelect}
+        >
+          <span className="meal-block">
+            <span className={`meal ${meal ? '' : 'empty'}`}>{meal || '+ add a dinner'}</span>
+            {dayNotes ? <span className="day-note">{dayNotes}</span> : null}
+          </span>
+        </button>
+        {attachedRecipeId ? (
+          <Link
+            to={`/recipes/${attachedRecipeId}`}
+            className="day-open"
+            aria-label={`Open recipe for ${formatDayLabel(day)}`}
+          >
+            Open
+          </Link>
+        ) : null}
+      </div>
+    </div>
+  )
+}
 
 export function PlanPage() {
   const navigate = useNavigate()
@@ -32,6 +125,13 @@ export function PlanPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, {
+      activationConstraint: { delay: 150, tolerance: 5 },
+    }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  )
 
   async function refresh() {
     try {
@@ -125,6 +225,31 @@ export function PlanPage() {
     }
   }
 
+  async function onDragEnd({ active, over }: DragEndEvent) {
+    if (!over || active.id === over.id) return
+    const from = String(active.id)
+    const to = String(over.id)
+    const previous = entries
+    setEntries((prev) =>
+      prev.map((e) => {
+        if (e.date === from) return { ...e, date: to }
+        if (e.date === to) return { ...e, date: from }
+        return e
+      }),
+    )
+    setBusy(true)
+    try {
+      await swapPlanDays(from, to)
+      await refresh()
+    } catch (err) {
+      setEntries(previous)
+      await refresh()
+      setError(errorMessage(err, 'Could not move that dinner'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function clearDay() {
     if (!selectedDate) return
     setBusy(true)
@@ -147,41 +272,24 @@ export function PlanPage() {
       {error ? <p className="error">{error}</p> : null}
       {notice ? <p className="meta">{notice}</p> : null}
 
-      <div className="stack">
-        {days.map((day) => {
-          const iso = toISODate(day)
-          const entry = byDate.get(iso)
-          const meal = entry?.label || entry?.recipe?.title
-          const dayNotes = entry?.notes?.trim()
-          const attachedRecipeId = entry?.recipe_id ?? entry?.recipe?.id ?? null
-          const today = isSameDay(day, new Date())
-          return (
-            <div key={iso} className={`day-row ${today ? 'today' : ''}`}>
-              <button
-                type="button"
-                className="day-row-main"
-                onClick={() => setSelectedDate(iso)}
-              >
-                <span className="d">{formatDayLabel(day)}</span>
-                <span className="meal-block">
-                  <span className={`meal ${meal ? '' : 'empty'}`}>{meal || '+ add a dinner'}</span>
-                  {dayNotes ? <span className="day-note">{dayNotes}</span> : null}
-                </span>
-                {today ? <span className="today-tag">TODAY</span> : null}
-              </button>
-              {attachedRecipeId ? (
-                <Link
-                  to={`/recipes/${attachedRecipeId}`}
-                  className="day-open"
-                  aria-label={`Open recipe for ${formatDayLabel(day)}`}
-                >
-                  Open
-                </Link>
-              ) : null}
-            </div>
-          )
-        })}
-      </div>
+      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+        <SortableContext items={days.map(toISODate)} strategy={rectSwappingStrategy}>
+          <div className="stack">
+            {days.map((day) => {
+              const iso = toISODate(day)
+              return (
+                <PlanDay
+                  key={iso}
+                  day={day}
+                  entry={byDate.get(iso)}
+                  busy={busy}
+                  onSelect={() => setSelectedDate(iso)}
+                />
+              )
+            })}
+          </div>
+        </SortableContext>
+      </DndContext>
 
       {selectedDate ? (
         <div className="modal-backdrop" onClick={closeModal}>
